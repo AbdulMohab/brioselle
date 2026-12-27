@@ -1,0 +1,28 @@
+// The birthday scene: balloons, real candles to blow out, smoke and confetti.
+import * as T from 'three';
+import { cl, mix, rng, shade, stand, TAU } from './cake.js';
+import { makeCake } from './cakes.js';
+import { flicker, near, PI, stage } from './small.js';
+const COL = ['#ff5d8f', '#ffc233', '#4bb8e8', '#fff3e6', '#a77be0', '#ff7a3d'];
+const round = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); };
+/** state = { out: false, recipe, onOut }. Setting out to true blows the candles out one by one. */
+export function mountParty(el, state) {
+  const q = rng(12); let t0 = -1, done = false, heat = 1;
+  return stage(el, (scene, cam, key) => {
+    const g = new T.Group(), c = makeCake(state.recipe, { det: .9 }); g.add(c, stand()); scene.add(g);
+    const glow = new T.PointLight('#ffb04a', 6, 9, 1.6); glow.position.set(0, 2.35, .5); scene.add(glow); const halo = new T.Sprite(new T.SpriteMaterial({ map: round(), color: '#ffa53a', transparent: true, opacity: .34, depthWrite: false, blending: T.AdditiveBlending })); halo.scale.setScalar(4.4); halo.position.set(0, 1.9, .2); scene.add(halo);
+    const shape = [[0, -.62], [.05, -.6], [.2, -.46], [.38, -.2], [.47, .08], [.45, .32], [.32, .52], [.14, .62], [0, .64]].map((v) => new T.Vector3(...v, 0)), round2 = new T.LatheGeometry(new T.CatmullRomCurve3(shape).getPoints(44).map((v) => new T.Vector2(Math.max(0, v.x), v.y)), 56), knot = new T.ConeGeometry(.055, .09, 12), wire = new T.LineBasicMaterial({ color: '#ffe3d6', transparent: true, opacity: .55 });
+    const balls = Array.from({ length: 15 }, (_, i) => { const b = new T.Group(), m = new T.MeshPhysicalMaterial({ color: COL[i % 6], roughness: .16, clearcoat: 1, clearcoatRoughness: .05, sheen: .3 }), a = new T.Mesh(round2, m), k = new T.Mesh(knot, m), l = new T.Line(new T.BufferGeometry().setFromPoints(Array.from({ length: 14 }, (_, j) => new T.Vector3(Math.sin(j * .7 + i) * .035 * j / 6, -.68 - j * .11, 0))), wire); k.position.y = -.65; b.add(a, k, l); scene.add(b); const side = i % 2 ? 1 : -1; return { b, x: side * (.3 + .72 * q()), wx: i % 3 ? .36 + .66 * q() : -.2 + .3 * q(), z: -3.2 + q() * 3.4, y: q() * 9, v: .28 + q() * .3, s: .75 + q() * .4, i }; });
+    const N = 260, conf = new T.InstancedMesh(new T.PlaneGeometry(.075, .12), new T.MeshStandardMaterial({ side: T.DoubleSide, roughness: .5 }), N), bits = Array.from({ length: N }, (_, i) => { const u = q() * TAU, sp = 2.6 + q() * 4.4; conf.setColorAt(i, new T.Color(COL[i % 6])); return { x: (i % 2 ? 1 : -1) * 1.5, y: -.3, vx: (i % 2 ? -1 : 1) * (.3 + q() * 1.9) + Math.cos(u) * 1.2, vy: 3.6 + sp * .95, vz: Math.sin(u) * 1.5, r: q() * 9, w: 3 + q() * 8 }; }); conf.frustumCulled = false; conf.visible = false; scene.add(conf);
+    const smoke = c.userData.flames.map(() => Array.from({ length: 4 }, () => { const s = new T.Sprite(new T.SpriteMaterial({ map: round(), color: '#fff', transparent: true, opacity: 0, depthWrite: false })); scene.add(s); return s; }));
+    return { g, c, glow, halo, balls, conf, bits, smoke, base: { key: key.intensity, env: scene.environmentIntensity } };
+  }, ({ g, c, glow, halo, balls, conf, bits, smoke, base, key, scene, cam, W, H, dt, time }) => {
+    if (state.out && t0 < 0) t0 = 0; if (!state.out) { t0 = -1; done = false; } if (t0 >= 0) t0 += dt;
+    const fl = c.userData.flames, n = fl.length, lit = (i) => t0 < 0 || t0 < .1 + i * .11; let on = 0; g.rotation.y = time * .22; g.updateMatrixWorld(true); flicker(fl, time); const v = new T.Vector3();
+    fl.forEach((f, i) => { f.visible = lit(i); if (f.visible) on++; f.getWorldPosition(v); const age = t0 - (.1 + i * .11); smoke[i].forEach((s, j) => { const a = age - j * .16; s.visible = t0 >= 0 && a > 0 && a < 1.5; if (!s.visible) return; s.position.set(v.x + Math.sin(a * 4 + i + j) * .07 * a, v.y + .05 + a * .75, v.z); s.scale.setScalar(.09 + a * .34); s.material.opacity = .3 * (1 - a / 1.5); }); });
+    heat = near(heat, on / n, dt, 7); glow.intensity = heat * (5.4 + Math.sin(time * 11) * .4 + Math.sin(time * 17) * .3); halo.material.opacity = .34 * heat * (1 + .06 * Math.sin(time * 12)); key.intensity = mix(base.key, base.key * .5, heat); scene.environmentIntensity = mix(base.env * 1.05, base.env * .62, heat);
+    const wide = W / H > 1, D = Math.max(9.4, 6.2 / (W / H)), Hh = 2 * D * Math.tan(12 * PI / 180), Ww = Hh * W / H; const cx = wide ? -Ww * .11 : 0; cam.position.set(cx, D * .3 + .4, D * .954); cam.lookAt(cx, wide ? .82 : .95, 0);
+    balls.forEach((o) => { const top = Hh * .95 + 1.6, y = ((o.y + time * o.v * (t0 > .8 ? 1.5 : 1)) % (top * 1.5)) - Hh * .62, X = (wide ? o.wx : o.x) * Ww * (wide ? .5 : .54) * (1 + (-o.z) * .07); o.b.position.set(cx + X + Math.sin(time * .5 + o.i) * .13, y, o.z); o.b.rotation.z = Math.sin(time * .7 + o.i * 2) * .08; o.b.scale.setScalar(o.s * (wide ? 1 : .62)); });
+    const burst = t0 - (.1 + n * .11 + .1); conf.visible = burst > 0 && burst < 6; if (conf.visible) { const o = new T.Object3D(); bits.forEach((b, i) => { const a = burst, drag = (1 - Math.exp(-1.5 * a)) / 1.5, fall = 1.05 * a - (1 - Math.exp(-1.5 * a)) * .7; o.position.set(b.x * (wide ? 1.4 : .7) + b.vx * drag * (wide ? 1.7 : .9) + Math.sin(a * 3 + b.r) * .12, b.y + b.vy * drag - fall * 1.35, b.vz * drag); o.rotation.set(b.r + a * b.w, b.r * 2 + a * b.w * .7, b.r); o.updateMatrix(); conf.setMatrixAt(i, o.matrix); }); conf.instanceMatrix.needsUpdate = true; if (!done) { done = true; state.onOut?.(); } }
+  });
+}
